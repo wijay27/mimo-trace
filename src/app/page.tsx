@@ -1,103 +1,304 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+
+interface TxFacts {
+  hash: string;
+  chain: string;
+  status: string;
+  blockNumber: string;
+  from: string;
+  to: string | null;
+  value: string;
+  gasUsed: string;
+  effectiveGasPrice: string;
+  totalFeeEth: string;
+  type: string;
+  nonce: number;
+  inputDataLen: number;
+  inputPreview: string;
+  logsCount: number;
+  isContractCall: boolean;
+}
+
+interface Explanation {
+  what: string;
+  why: string;
+  gas_summary: string;
+  risk: string;
+  decoded: { method: string | null; selector: string | null; contract: string };
+}
+
+interface Validation {
+  explanation_consistent: boolean | null;
+  risk_assessment_accurate: boolean | null;
+  notes: string;
+}
+
+const SAMPLES = [
+  { label: "WETH wrap (Base)", hash: "0x9c5f1b9c8b9b6e7c5e3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a", chain: "base" },
+  { label: "Vitalik tx (ETH)", hash: "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060", chain: "ethereum" },
+];
+
+const CHAINS = [
+  { id: "ethereum", name: "Ethereum" },
+  { id: "base", name: "Base" },
+  { id: "arbitrum", name: "Arbitrum" },
+  { id: "optimism", name: "Optimism" },
+  { id: "polygon", name: "Polygon" },
+];
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [hash, setHash] = useState("");
+  const [chain, setChain] = useState("ethereum");
+  const [demo, setDemo] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [facts, setFacts] = useState<TxFacts | null>(null);
+  const [explanation, setExplanation] = useState<Explanation | null>(null);
+  const [validation, setValidation] = useState<Validation | null>(null);
+  const [models, setModels] = useState<{ explainer: string; validator: string } | null>(null);
+  const [elapsed, setElapsed] = useState<number | null>(null);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  async function trace() {
+    if (!hash.trim()) {
+      setError("Paste a transaction hash first.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setFacts(null);
+    setExplanation(null);
+    setValidation(null);
+    try {
+      const r = await fetch("/api/trace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hash: hash.trim(), chain, demo }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        setError(d.error || "Failed");
+      } else {
+        setFacts(d.facts);
+        setExplanation(d.explanation);
+        setValidation(d.validation);
+        setModels(d.models);
+        setElapsed(d.elapsedMs);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="wrap">
+      <div className="brand">
+        <h1>MiMo Trace</h1>
+        <span className="v">v0.1</span>
+      </div>
+      <p className="tagline">
+        Paste any onchain transaction hash. <span className="hl">MiMo</span> explains what
+        happened, decodes the call, and breaks down gas burn.{" "}
+        <span className="hl">Claude</span> double-checks the explanation against the raw
+        receipt to catch hallucinations.
+      </p>
+
+      <div className="input-row">
+        <input
+          placeholder="0x... transaction hash"
+          value={hash}
+          onChange={(e) => setHash(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && trace()}
+          spellCheck={false}
+        />
+        <div className="chain-pick">
+          {CHAINS.map((c) => (
+            <button
+              key={c.id}
+              className={chain === c.id ? "on" : ""}
+              onClick={() => setChain(c.id)}
+            >
+              {c.name}
+            </button>
+          ))}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+      </div>
+
+      <div className="opts">
+        <label>
+          <input
+            type="checkbox"
+            checked={demo}
+            onChange={(e) => setDemo(e.target.checked)}
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          Demo mode (skip RPC + LLMs)
+        </label>
+        <button className="btn" onClick={trace} disabled={loading}>
+          {loading ? "Tracing..." : "Trace transaction"}
+        </button>
+      </div>
+
+      <div className="samples">
+        <span style={{ color: "var(--text-2)", fontSize: 11, marginRight: 4 }}>Try:</span>
+        {SAMPLES.map((s) => (
+          <button
+            key={s.hash}
+            onClick={() => {
+              setHash(s.hash);
+              setChain(s.chain);
+            }}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="err">{error}</div>}
+      {loading && <div className="spinner">Fetching tx, asking MiMo, checking with Claude...</div>}
+
+      {facts && explanation && (
+        <div className="grid">
+          <div className="panel">
+            <h3>
+              Plain English <span className="badge">MIMO</span>
+            </h3>
+            <div className="summary">
+              <p>
+                <span className="tag">WHAT</span>
+                {explanation.what}
+              </p>
+              <p>
+                <span className="tag">WHY</span>
+                {explanation.why}
+              </p>
+              <p>
+                <span className="tag">GAS</span>
+                {explanation.gas_summary}
+              </p>
+              <p>
+                <span className="tag">RISK</span>
+                {explanation.risk}
+              </p>
+            </div>
+          </div>
+
+          <div className="panel">
+            <h3>
+              Validation <span className="badge">CLAUDE</span>
+            </h3>
+            <div className="kv">
+              <div className="row">
+                <span className="k">Consistent with facts</span>
+                <span className={`v ${validation?.explanation_consistent ? "good" : "bad"}`}>
+                  {validation?.explanation_consistent === null
+                    ? "?"
+                    : validation?.explanation_consistent
+                    ? "yes"
+                    : "no"}
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">Risk assessment accurate</span>
+                <span className={`v ${validation?.risk_assessment_accurate ? "good" : "bad"}`}>
+                  {validation?.risk_assessment_accurate === null
+                    ? "?"
+                    : validation?.risk_assessment_accurate
+                    ? "yes"
+                    : "no"}
+                </span>
+              </div>
+            </div>
+            <p style={{ fontSize: 12, color: "var(--text-1)", marginTop: 12, lineHeight: 1.6 }}>
+              {validation?.notes}
+            </p>
+          </div>
+
+          <div className="panel">
+            <h3>Decoded call</h3>
+            <div className="kv">
+              <div className="row">
+                <span className="k">Method</span>
+                <span className="v">{explanation.decoded.method ?? "(unknown)"}</span>
+              </div>
+              <div className="row">
+                <span className="k">Selector</span>
+                <span className="v">{explanation.decoded.selector ?? "(none)"}</span>
+              </div>
+              <div className="row">
+                <span className="k">Contract type</span>
+                <span className="v">{explanation.decoded.contract}</span>
+              </div>
+              <div className="row">
+                <span className="k">Input bytes</span>
+                <span className="v">{facts.inputDataLen / 2 - 1} bytes</span>
+              </div>
+              <div className="row">
+                <span className="k">Logs emitted</span>
+                <span className="v">{facts.logsCount}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel">
+            <h3>Onchain facts</h3>
+            <div className="kv">
+              <div className="row">
+                <span className="k">Status</span>
+                <span className={`v ${facts.status === "success" ? "good" : facts.status === "failed" ? "bad" : ""}`}>
+                  {facts.status}
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">Block</span>
+                <span className="v">{facts.blockNumber}</span>
+              </div>
+              <div className="row">
+                <span className="k">From</span>
+                <span className="v">{facts.from.slice(0, 10)}…{facts.from.slice(-6)}</span>
+              </div>
+              <div className="row">
+                <span className="k">To</span>
+                <span className="v">{facts.to ? `${facts.to.slice(0, 10)}…${facts.to.slice(-6)}` : "(contract creation)"}</span>
+              </div>
+              <div className="row">
+                <span className="k">Value</span>
+                <span className="v">{facts.value}</span>
+              </div>
+              <div className="row">
+                <span className="k">Gas used</span>
+                <span className="v">{Number(facts.gasUsed).toLocaleString()}</span>
+              </div>
+              <div className="row">
+                <span className="k">Gas price</span>
+                <span className="v">{facts.effectiveGasPrice}</span>
+              </div>
+              <div className="row">
+                <span className="k">Total fee</span>
+                <span className="v">{facts.totalFeeEth}</span>
+              </div>
+              <div className="row">
+                <span className="k">Nonce</span>
+                <span className="v">{facts.nonce}</span>
+              </div>
+              <div className="row">
+                <span className="k">Type</span>
+                <span className="v">{facts.type}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {models && (
+        <p className="foot">
+          Explainer: {models.explainer} · Validator: {models.validator} · Total: {elapsed}ms
+          <br />
+          Built with Next.js, viem, OpenRouter. Onchain data fetched live from public RPC.
+        </p>
+      )}
     </div>
   );
 }
